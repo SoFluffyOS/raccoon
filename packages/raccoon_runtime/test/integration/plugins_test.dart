@@ -794,6 +794,113 @@ void main() {
             : 'build the runner with plugins and example/plugins_app first',
     timeout: const Timeout(Duration(minutes: 2)),
   );
+  // Where there is no GTK (a server, a container, the iPad's Linux), a
+  // plugin that links it is left out as one that wants the view is (#386),
+  // and the rest load. RACCOON_GTK=off has the runner act so on a machine
+  // with GTK: test/plain_plugin.cc builds one plugin that links GTK and
+  // one that doesn't.
+  String testPlugin(String name) => switch (binary) {
+    final binary? => p.join(
+      p.dirname(binary),
+      'test_plugins',
+      name,
+      'libraccoon_${name}_plugin.so',
+    ),
+    null => '',
+  };
+  final gtkPluginLibrary = testPlugin('gtk');
+  final plainPluginLibrary = testPlugin('plain');
+  test(
+    'on Linux without GTK a plugin that links it is left out, and the rest load',
+    () async {
+      final temp = Directory.systemTemp.createTempSync('raccoon_test');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final manifest = File(p.join(temp.path, 'plugins.json'))
+        ..writeAsStringSync(
+          jsonEncode({
+            'plugins': [
+              _pluginEntry('raccoon_gtk', gtkPluginLibrary, 'RaccoonGtk'),
+              _pluginEntry('raccoon_plain', plainPluginLibrary, 'RaccoonPlain'),
+            ],
+          }),
+        );
+      Future<(Map<String, PluginReport>, List<String>, String)> run(
+        Map<String, String> environment,
+      ) async {
+        final endpoint = UnixSocketEndpoint(p.join(temp.path, 'runner.sock'));
+        final runner = await RunnerProcess.start(
+          RunnerLaunch(
+            runnerBinary: binary ?? '',
+            engineDir: engineDir ?? '',
+            assets: assets,
+            icuData: icu ?? '',
+            endpoint: endpoint,
+            plugins: manifest.path,
+          ),
+          startProcess:
+              (executable, arguments) => Process.start(
+                executable,
+                arguments,
+                environment: environment,
+              ),
+        );
+        final client = await RunnerClient.connect(endpoint);
+        final logs = <String>[];
+        final logged = client.messages
+            .where((m) => m.hasLog())
+            .listen((m) => logs.add(m.log.message));
+        try {
+          await client.hello.timeout(const Duration(seconds: 10));
+          final plugins = await client.plugins.first.timeout(
+            const Duration(seconds: 10),
+          );
+          await client.frames.first.timeout(const Duration(seconds: 15));
+          final maps = File('/proc/${runner.pid}/maps').readAsStringSync();
+          return (
+            {for (final s in plugins.plugins) s.name: s},
+            List.of(logs),
+            maps,
+          );
+        } finally {
+          await logged.cancel();
+          client.shutdown();
+          await client.close();
+          await _expectExit(runner);
+        }
+      }
+
+      // With GTK, both load, and GTK comes with the one that links it.
+      final (usual, _, usualMaps) = await run({});
+      expect(usual['raccoon_gtk']?.state, PluginState.PLUGIN_STATE_LOADED);
+      expect(usual['raccoon_plain']?.state, PluginState.PLUGIN_STATE_LOADED);
+      expect(usualMaps, contains('libgtk-3'));
+
+      final (byName, logs, maps) = await run({'RACCOON_GTK': 'off'});
+      expect(byName['raccoon_plain']?.state, PluginState.PLUGIN_STATE_LOADED);
+      expect(byName['raccoon_gtk']?.state, PluginState.PLUGIN_STATE_NO_HOST);
+      expect(byName['raccoon_gtk']?.detail, 'no GTK: RACCOON_GTK=off');
+      expect(
+        logs,
+        contains(
+          contains(
+            '🦝 plugin raccoon_gtk not loaded: it needs GTK, and there is '
+            'none here (RACCOON_GTK=off); the app sees no plugin',
+          ),
+        ),
+      );
+      expect(maps, contains('libraccoon_plain_plugin.so'));
+      expect(maps, isNot(contains('libgtk-3')));
+    },
+    skip:
+        !Platform.isLinux
+            ? 'GTK is Linux\'s'
+            : ready &&
+                File(gtkPluginLibrary).existsSync() &&
+                File(plainPluginLibrary).existsSync()
+            ? false
+            : 'build the runner with plugins first',
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
   test(
     'a plugin\'s texture draws through the renderer',
     () async {

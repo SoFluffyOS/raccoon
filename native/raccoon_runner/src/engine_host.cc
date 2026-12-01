@@ -15,6 +15,9 @@
 
 #include "host_settings.h"
 #include "key_codes.h"
+#if RACCOON_HAS_PLUGINS && !defined(__APPLE__) && !defined(_WIN32)
+#include "plugins_linux_api.h"
+#endif
 #include "secure_storage_options.h"
 
 namespace raccoon {
@@ -31,6 +34,12 @@ bool EngineHost::Start(const EngineOptions& options, LogCallback on_log,
                        std::function<void()> on_wake, std::string* error) {
   if (!loader_.Load(options.engine_dir, error)) return false;
   const FlutterEngineProcTable& procs = loader_.procs();
+#if RACCOON_HAS_PLUGINS && !defined(__APPLE__) && !defined(_WIN32)
+  // The plugin-facing library and GLib, opened as the runner starts, as
+  // linking them did; where they are missing, the runner still starts, and
+  // an app's plugins say why as they load.
+  linux_plugins::Open(nullptr);
+#endif
 
   on_log_ = std::move(on_log);
   on_wake_ = std::move(on_wake);

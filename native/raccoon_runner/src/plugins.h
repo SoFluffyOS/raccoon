@@ -3,7 +3,9 @@
 // host, opened into the runner and registered on a registrar of the
 // runner's own. On Linux the plugin-facing classes come from
 // third_party/flutter_linux, with the engine behind them reached through a
-// bridge of five calls. On macOS they come from FlutterMacOS.framework,
+// bridge of five calls, built into libflutter_linux_gtk.so with the GLib
+// half of this, which the runner opens before the plugins
+// (plugins_linux_api.h). On macOS they come from FlutterMacOS.framework,
 // opened from the Flutter SDK before the plugins, and the runner implements
 // the messenger, registrar and texture registry protocols over the same
 // bridge (third_party/flutter_macos has the headers). On Windows they call
@@ -19,13 +21,16 @@
 
 #if defined(_WIN32)
 #include "flutter_windows/raccoon_bridge.h"
-#elif !defined(__APPLE__)
-#include "flutter/shell/platform/linux/fl_engine_private.h"
-#include "flutter/shell/platform/linux/public/flutter_linux/fl_plugin_registrar.h"
 #endif
 #include "flutter_embedder.h"
 
 namespace raccoon {
+
+#if !defined(__APPLE__) && !defined(_WIN32)
+namespace linux_plugins {
+class Host;
+}  // namespace linux_plugins
+#endif
 
 struct PluginEntry {
   std::string name;
@@ -44,13 +49,18 @@ struct PluginEntry {
   bool ffi = false;
 };
 
+// The start of a Linux plugin's reason when it links GTK 3 and there is
+// none, or RACCOON_GTK=off: "no GTK: " and the loader's words.
+constexpr char kNeedsGtk[] = "no GTK";
+
 // What became of a plugin: the manifest's word on the ones that never got
 // as far as a library, the runner's own on the ones it loaded or not.
 struct PluginStatus {
   std::string name;
-  // loaded, failed, built_nothing, no_host, built_in, skipped, or
-  // wants_view: one that acts on the view's window, left out (#386), told to
-  // a client as no_host.
+  // loaded, failed, built_nothing, no_host, built_in, skipped, wants_view:
+  // one that acts on the view's window, left out (#386), or wants_gtk: one
+  // that links GTK where there is none. Both are told to a client as
+  // no_host.
   std::string state;
   std::string detail;
 };
@@ -143,22 +153,8 @@ class PluginHost {
   RaccoonWindowsDetachFn detach_ = nullptr;
   std::vector<void*> handles_;
 #else
-  static void SendPlatformMessage(gpointer user_data, const gchar* channel,
-                                  const uint8_t* data, size_t size, FlRaccoonReply reply,
-                                  gpointer reply_data);
-  static gboolean SendPlatformMessageResponse(
-      gpointer user_data, const FlutterPlatformMessageResponseHandle* handle,
-      const uint8_t* data, size_t size);
-  static gboolean RegisterExternalTexture(gpointer user_data, int64_t texture_id);
-  static gboolean MarkTextureFrameAvailable(gpointer user_data, int64_t texture_id);
-  static gboolean UnregisterExternalTexture(gpointer user_data, int64_t texture_id);
-
-  FlRaccoonBridge c_bridge_{};
-  FlEngine* engine_ = nullptr;
-  FlBinaryMessenger* messenger_ = nullptr;
-  FlTextureRegistrar* textures_ = nullptr;
-  FlPluginRegistrar* registrar_ = nullptr;
-  std::vector<void*> handles_;
+  // libflutter_linux_gtk.so's registrar, made by Prepare.
+  std::unique_ptr<linux_plugins::Host> impl_;
 #endif
 };
 

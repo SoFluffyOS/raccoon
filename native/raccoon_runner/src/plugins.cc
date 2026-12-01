@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -88,6 +89,15 @@ bool PluginHost::LoadManifest(const std::string& path, std::string* error) {
     if (prepared && Load(entry, &why)) {
       std::fprintf(stderr, "🦝 plugin %s loaded\n", entry.name.c_str());
       statuses_.push_back({entry.name, "loaded", ""});
+    } else if (why.rfind(kNeedsGtk, 0) == 0) {
+      // A plugin that links GTK, where there is none (a server, a
+      // container, the iPad's Linux): its calls go unanswered, as for one
+      // that wants the view.
+      std::fprintf(stderr,
+                   "🦝 plugin %s not loaded: it needs GTK, and there is none here (%s); the "
+                   "app sees no plugin\n",
+                   entry.name.c_str(), ShortReason(why.substr(std::strlen(kNeedsGtk) + 2)).c_str());
+      statuses_.push_back({entry.name, "wants_gtk", why});
     } else {
       std::fprintf(stderr, "🦝 plugin %s not loaded: %s\n", entry.name.c_str(),
                    ShortReason(why).c_str());

@@ -9,18 +9,22 @@
 // run only in an iteration the pump did not start, takes the loop's turns
 // meanwhile.
 #if RACCOON_HAS_PLUGINS && !defined(__APPLE__) && !defined(_WIN32)
-#include <glib.h>
-
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "event_loop.h"
 
 namespace raccoon {
 
+namespace linux_plugins {
+class Pump;
+}  // namespace linux_plugins
+
 class GlibPump {
  public:
-  // Takes the default context for the calling thread and hooks |loop|.
+  // Takes the default context for the calling thread and hooks |loop|;
+  // does nothing where libflutter_linux_gtk.so or GLib is missing.
   explicit GlibPump(EventLoop& loop);
   ~GlibPump();
   GlibPump(const GlibPump&) = delete;
@@ -28,7 +32,7 @@ class GlibPump {
 
   // What a turn of the runner's loop is, for while a nested loop holds it:
   // its work, then a look at the descriptors without waiting.
-  void SetModalTurn(std::function<void()> turn) { turn_ = std::move(turn); }
+  void SetModalTurn(std::function<void()> turn);
 
   // Told to stop while nested loops hold the runner's: each loop of the
   // context running on this thread is asked to end, innermost first, and
@@ -37,27 +41,9 @@ class GlibPump {
   void EndNestedLoops();
 
  private:
-  struct ModalSource;
-  static gboolean ModalPrepare(GSource* source, gint* timeout);
-  static gboolean ModalCheck(GSource* source);
-  static gboolean ModalDispatch(GSource* source, GSourceFunc, gpointer);
-
-  void Prepare(std::vector<pollfd>& fds, int& timeout_ms);
-  void Dispatch(const pollfd* fds, size_t count);
-
   EventLoop& loop_;
-  GMainContext* context_;
-  int priority_ = 0;
-  std::vector<GPollFD> fds_;
-  std::function<void()> turn_;
-  GSource* modal_ = nullptr;
-  // In the pump's own prepare or check: an iteration of the runner's loop,
-  // not a nested one.
-  bool own_ = false;
-  // How many turns taken from the modal source are under way, one inside
-  // another when a dialog opens over a dialog: the loop's look at its
-  // descriptors then leaves the context to the nested loop.
-  int turning_ = 0;
+  // libflutter_linux_gtk.so's, over GLib (plugins_glib.cc).
+  std::unique_ptr<linux_plugins::Pump> impl_;
 };
 
 }  // namespace raccoon

@@ -217,7 +217,7 @@ endif()
 # software. On macOS, Metal, with the ring of buffers backed by IOSurfaces.
 # Elsewhere, EGL without a window and GLES 2 (Mesa on Linux), when
 # pkg-config finds their headers, opened as the renderer starts, and the
-# plugin library beside it.
+# plugin library beside the runner, opened as it starts.
 if(APPLE)
   enable_language(OBJCXX)
   target_sources(raccoon_runner PRIVATE src/metal_renderer.mm src/surface_port_server.cc)
@@ -400,24 +400,36 @@ else()
     pkg_check_modules(RACCOON_GL IMPORTED_TARGET egl glesv2)
     # The plugin-facing half of Flutter's Linux embedding, as a library of the
     # same soname plugin binaries link against (third_party/flutter_linux).
-    pkg_check_modules(RACCOON_FL IMPORTED_TARGET glib-2.0 gobject-2.0 gio-2.0 gmodule-2.0 gtk+-3.0 epoxy)
+    # GTK for its headers only: the library calls none of it (#223). No
+    # epoxy: the vendored sources' few GL calls go through a stand-in
+    # (raccoon/gl/epoxy/gl.h), so the library loads where neither is.
+    pkg_check_modules(RACCOON_FL IMPORTED_TARGET glib-2.0 gobject-2.0 gio-2.0 gmodule-2.0 gtk+-3.0)
     if(RACCOON_FL_FOUND)
       file(GLOB RACCOON_FL_SOURCES
            ${CMAKE_SOURCE_DIR}/third_party/flutter_linux/flutter/shell/platform/linux/*.cc)
+      # With the runner's GLib half (plugins_linux_api.h), which the runner
+      # opens: the runner links no GLib, so it starts where there is none.
       add_library(flutter_linux_gtk SHARED
         ${RACCOON_FL_SOURCES}
         third_party/flutter_linux/raccoon/fl_engine.cc
-        third_party/flutter_linux/raccoon/fl_view.cc)
+        third_party/flutter_linux/raccoon/fl_view.cc
+        src/plugins_glib.cc)
       set_target_properties(flutter_linux_gtk PROPERTIES
         OUTPUT_NAME flutter_linux_gtk
         CXX_VISIBILITY_PRESET default)
+      # Hidden, but for the table the runner looks up.
+      set_source_files_properties(src/plugins_glib.cc PROPERTIES
+        COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
+      target_include_directories(flutter_linux_gtk BEFORE
+        PRIVATE ${CMAKE_SOURCE_DIR}/third_party/flutter_linux/raccoon/gl)
       target_include_directories(flutter_linux_gtk
         PUBLIC ${CMAKE_SOURCE_DIR}/third_party/flutter_linux
-        PRIVATE ${RACCOON_EMBEDDER_INCLUDE_DIR})
+        PRIVATE ${RACCOON_EMBEDDER_INCLUDE_DIR} ${CMAKE_SOURCE_DIR}/src)
       target_compile_options(flutter_linux_gtk PRIVATE -w)
       # The public headers refuse direct inclusion unless the library itself
       # is being built; the JSON codecs read and write with RapidJSON.
-      target_compile_definitions(flutter_linux_gtk PRIVATE FLUTTER_LINUX_COMPILATION)
+      target_compile_definitions(flutter_linux_gtk PRIVATE FLUTTER_LINUX_COMPILATION
+        RACCOON_HAS_PLUGINS=1)
       FetchContent_Declare(rapidjson
         URL https://github.com/Tencent/rapidjson/archive/refs/tags/v1.1.0.tar.gz
         URL_HASH SHA256=bf7ced29704a1e696fbccf2a2b4ea068e7774fa37f6d7dd4039d0787f8bed98e)
@@ -441,19 +453,17 @@ else()
       # doesn't default to it records GTK as needed here, and the runner
       # loads it through the library (#223).
       target_link_options(flutter_linux_gtk PRIVATE -Wl,--as-needed)
-      target_link_libraries(raccoon_runner PRIVATE flutter_linux_gtk)
-      # GTK comes with the library's link but the runner calls none of it:
-      # only a plugin that uses it loads it (#223), whatever the toolchain's
-      # default.
+      # Not linked: the runner opens it as it starts (plugins_linux.cc), and
+      # starts without it.
+      add_dependencies(raccoon_runner flutter_linux_gtk)
       target_link_options(raccoon_runner PRIVATE -Wl,--as-needed)
       # The runner's g_main_loop_run stands in for GLib's, so a stop can end
       # the loop a plugin's dialog runs (glib_pump.cc, #337).
       target_link_options(raccoon_runner PRIVATE -Wl,--export-dynamic-symbol=g_main_loop_run)
-      # The runner uses the library's private headers, as the embedding's own
-      # engine would.
-      target_compile_definitions(raccoon_runner PRIVATE RACCOON_HAS_PLUGINS=1 FLUTTER_LINUX_COMPILATION)
+      target_compile_definitions(raccoon_runner PRIVATE RACCOON_HAS_PLUGINS=1)
       # $ORIGIN alone, the build tree's own too: the archive ships this
-      # binary, and the CI machine's build path came with it.
+      # binary, and the CI machine's build path came with it. The runner
+      # opens the library there.
       set_target_properties(raccoon_runner PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN"
         BUILD_WITH_INSTALL_RPATH ON)
       # What Flutter's desktop template gives a plugin, so one builds here as
@@ -468,8 +478,26 @@ else()
         ${CMAKE_SOURCE_DIR}/third_party/flutter_linux/flutter/shell/platform/linux/public)
       target_link_libraries(flutter INTERFACE flutter_linux_gtk PkgConfig::GTK)
       add_subdirectory(example/plugins/echo/linux example_plugins/echo)
+      # Two plugins for the tests: one that calls no GTK, nor links it,
+      # which loads where there is none (RACCOON_GTK=off), and one that
+      # does, which is left out there.
+      add_library(raccoon_plain_plugin SHARED test/plain_plugin.cc)
+      apply_standard_settings(raccoon_plain_plugin)
+      set_target_properties(raccoon_plain_plugin PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/test_plugins/plain)
+      target_link_libraries(raccoon_plain_plugin PRIVATE flutter)
+      target_link_options(raccoon_plain_plugin PRIVATE -Wl,--as-needed)
+      add_library(raccoon_gtk_plugin SHARED test/plain_plugin.cc)
+      apply_standard_settings(raccoon_gtk_plugin)
+      set_target_properties(raccoon_gtk_plugin PROPERTIES
+        CXX_VISIBILITY_PRESET hidden
+        LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/test_plugins/gtk)
+      target_compile_definitions(raccoon_gtk_plugin PRIVATE RACCOON_TEST_GTK=1)
+      target_link_libraries(raccoon_gtk_plugin PRIVATE flutter)
+      target_link_options(raccoon_gtk_plugin PRIVATE -Wl,--no-as-needed)
     else()
-      message(STATUS "GLib, GTK or epoxy headers missing: no native plugins")
+      message(STATUS "GLib or GTK headers missing: no native plugins")
     endif()
   endif()
   if(RACCOON_GL_FOUND)
