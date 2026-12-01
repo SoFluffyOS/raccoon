@@ -104,8 +104,11 @@ FetchContent_MakeAvailable(protobuf)
 
 # JSON for the channels the framework speaks JSON on (text input, key events).
 set(JSON_BuildTests OFF CACHE INTERNAL "")
+# GitHub release downloads fail now and then in CI; the tag's source archive
+# is the same library.
 FetchContent_Declare(json
   URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+      https://codeload.github.com/nlohmann/json/tar.gz/refs/tags/v3.11.3
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(json)
