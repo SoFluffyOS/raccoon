@@ -719,6 +719,12 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0)
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
+# GTK as needed: a plugin that calls none of it doesn't need it, so it loads
+# where there is no GTK (the runner leaves out one that does). The rest of
+# what a plugin links stays as it was.
+get_target_property(raccoon_gtk_libraries PkgConfig::GTK INTERFACE_LINK_LIBRARIES)
+set_target_properties(PkgConfig::GTK PROPERTIES INTERFACE_LINK_LIBRARIES
+  "-Wl,--push-state,--as-needed;${raccoon_gtk_libraries};-Wl,--pop-state")
 add_library(flutter INTERFACE)
 target_include_directories(flutter INTERFACE "%s")
 target_link_libraries(flutter INTERFACE "%s" PkgConfig::GTK PkgConfig::GLIB PkgConfig::GIO)
