@@ -38,6 +38,12 @@ jobs:
             desktop: linux
             target: linux-x64
             sdk-engine: linux-x64
+          # The runner the iPad's Linux runs, among others.
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            desktop: linux
+            target: linux-arm64
+            sdk-engine: linux-arm64
           - name: macos-arm64
             os: macos-latest
             desktop: macos
@@ -79,11 +85,22 @@ jobs:
       # and the engine's, and a miss spent up to 190 s saving 2 GB again; a
       # hit on the Intel Mac took 74-196 s, a download 104-144 s (#409).
       - uses: subosito/flutter-action@v2
+        if: matrix.host.name != 'linux-arm64'
         timeout-minutes: 15
         with:
           channel: stable
           flutter-version: ${{ matrix.flutter }}
           cache: ${{ runner.os != 'macOS' }}
+      # Flutter publishes no Linux arm64 archive, so the action can't set it
+      # up there; a clone of the release's tag fetches arm64's Dart and
+      # engine artifacts itself.
+      - name: Clone Flutter
+        if: matrix.host.name == 'linux-arm64'
+        timeout-minutes: 15
+        run: |
+          git clone --depth 1 --branch "${{ matrix.flutter }}" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
 
       - name: Cache the engine and protoc
         uses: actions/cache@v5
