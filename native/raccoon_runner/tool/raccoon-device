@@ -484,6 +484,28 @@ stamp() {
             $_ = sprintf("%02d:%02d:%06.3f ", $l[2], $l[1], $l[0] + $t - int($t)) . $_'
 }
 
+# Passes its input on as it comes, and appends a copy to file [$1], each
+# line prefixed as stamp does; passes it on alone when the file can't be
+# written.
+copy_stamped() {
+  perl -e 'use Time::HiRes qw(time); $| = 1;
+           my $log; if (open($log, ">>", $ARGV[0])) { select((select($log), $| = 1)[0]) } else { undef $log }
+           while (my $line = <STDIN>) {
+             print $line;
+             next unless $log;
+             my $t = time; my @l = localtime($t);
+             print $log sprintf("%02d:%02d:%06.3f ", $l[2], $l[1], $l[0] + $t - int($t)) . $line;
+           }' "$1"
+}
+
+# Whether this is iSH, the iPad's Linux: an emulator, its kernel's release
+# none of Linux's own (4.20.69; Linux 4.20 ended at 4.20.17).
+is_ish() {
+  [ -d /proc/ish ] && return 0
+  case "$(uname -r 2>/dev/null)" in 4.20.69-*|*-ish) return 0 ;; esac
+  return 1
+}
+
 usage() {
   echo "usage: raccoon-device ping | install [--instance KEY] <localPath> <appName> | uninstall [--instance KEY] <appName> | run [--instance KEY] [--size WxH@R] <appName> [engine switches] | prebuild <project> <archive.tar.gz>" >&2
   exit 2
@@ -4162,19 +4184,57 @@ print(" ".join(s.get("name", "?") for s in status if s.get("state") == "failed")
     fi
     export RACCOON_PARENT_PID="$PPID"
     # The tool passes its engine switches as one argument; split on spaces.
-    # shellcheck disable=SC2068
-    "$binary" serve \
-      --engine-dir "$engine_dir" \
-      --assets "$APPS/$key/flutter_assets" \
-      --icu "$(sdk_icu)" \
-      --socket "$(socket_path "$key")" \
-      --data-dir "$DATA/$key" \
-      ${manifest:+--plugins "$manifest"} \
-      $size_args \
-      -- $@ \
-      > >(tee >(stamp >> "$log")) \
-      2> >(tee >(stamp >> "$log") >&2) &
-    runner=$!
+    # The Dart VM's sampling profiler, which `flutter run` turns on, keeps
+    # the app from its first frame under iSH's interpreter: left out there,
+    # or wherever RACCOON_DART_PROFILER=off, and kept with =on.
+    profiler="${RACCOON_DART_PROFILER:-}"
+    if [ -z "$profiler" ] && [ "$UNAME_S" = Linux ] && is_ish; then profiler=off; fi
+    if [ "$profiler" = off ]; then
+      switches=()
+      # shellcheck disable=SC2068
+      for switch in $@; do
+        [ "$switch" = --enable-dart-profiling ] || switches+=("$switch")
+      done
+      set -- ${switches[@]+"${switches[@]}"}
+    fi
+    serve=("$binary" serve
+      --engine-dir "$engine_dir"
+      --assets "$APPS/$key/flutter_assets"
+      --icu "$(sdk_icu)"
+      --socket "$(socket_path "$key")"
+      --data-dir "$DATA/$key")
+    [ -z "$manifest" ] || serve+=(--plugins "$manifest")
+    # shellcheck disable=SC2206,SC2068
+    serve+=($size_args -- $@)
+    # The run's output goes to the tool untouched, and a timestamped copy
+    # into the log, through a fifo and a reader each: not bash's process
+    # substitution, whose /dev/fd/63 iSH can't open again. Git Bash on
+    # Windows keeps the substitution; without fifos, or perl to stamp the
+    # lines, the tool alone has it.
+    fifos=""
+    if [ -z "$WINDOWS" ] && command -v perl >/dev/null; then
+      fifos="$(mktemp -d "${TMPDIR:-/tmp}/raccoon-run.XXXXXX" 2>/dev/null)" &&
+        mkfifo "$fifos/out" "$fifos/err" 2>/dev/null ||
+        { [ -z "$fifos" ] || rm -rf "$fifos"; fifos=""; }
+    fi
+    readers=""
+    if [ -n "$fifos" ]; then
+      copy_stamped "$log" < "$fifos/out" &
+      readers="$!"
+      copy_stamped "$log" < "$fifos/err" >&2 &
+      readers="$readers $!"
+      exec 3> "$fifos/out" 4> "$fifos/err"
+      rm -rf "$fifos"
+      "${serve[@]}" >&3 2>&4 3>&- 4>&- &
+      runner=$!
+      exec 3>&- 4>&-
+    elif [ -n "$WINDOWS" ]; then
+      "${serve[@]}" > >(tee >(stamp >> "$log")) 2> >(tee >(stamp >> "$log") >&2) &
+      runner=$!
+    else
+      "${serve[@]}" &
+      runner=$!
+    fi
     trap 'kill -TERM "$runner" 2>/dev/null' TERM INT HUP
     # A signal cuts the wait short; the runner is gone once kill -0 says so
     # (until it is waited for, an exited runner still answers).
@@ -4182,6 +4242,19 @@ print(" ".join(s.get("name", "?") for s in status if s.get("state") == "failed")
       status=0
       wait "$runner" 2>/dev/null || status=$?
       kill -0 "$runner" 2>/dev/null || break
+    done
+    # The readers end once the runner's output does, after the lines still
+    # on their way (perl takes seconds to start under iSH); one that a
+    # process the runner left holds open doesn't keep the run past 5 s.
+    tries=50
+    while [ -n "$readers" ] && [ "$tries" -gt 0 ]; do
+      alive=""
+      for reader in $readers; do
+        if kill -0 "$reader" 2>/dev/null; then alive="$alive $reader"; fi
+      done
+      readers="${alive# }"
+      [ -z "$readers" ] || sleep 0.1
+      tries=$((tries - 1))
     done
     said=""
     if [ "$status" -gt 128 ]; then

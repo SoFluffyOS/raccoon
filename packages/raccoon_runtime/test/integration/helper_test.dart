@@ -192,6 +192,86 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+  // The run's output reached its timestamped copy in runner.log through
+  // bash's process substitution, whose /dev/fd/63 iSH can't open again; it
+  // goes through fifos now. The Dart VM's sampling profiler keeps the app
+  // from its first frame under iSH's interpreter: the run leaves its switch
+  // out there, or wherever RACCOON_DART_PROFILER=off.
+  test(
+    'a run keeps a timestamped copy of its output, and leaves the profiler out when asked',
+    () async {
+      final temp = Directory.systemTemp.createTempSync('raccoon_run_log');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      // Says its engine switches, on stdout and on stderr, and exits.
+      final stub = File(p.join(temp.path, 'raccoon_runner'))..writeAsStringSync(
+        '#!/bin/sh\n'
+        'while [ \$# -gt 0 ] && [ "\$1" != -- ]; do shift; done\n'
+        'shift\n'
+        'echo "out \$*"\n'
+        'echo "err \$*" >&2\n',
+      );
+      await Process.run('chmod', ['755', stub.path]);
+      final helperEnvironment = {
+        if (sdk != null) 'FLUTTER_ROOT': sdk,
+        'XDG_DATA_HOME': p.join(temp.path, 'data'),
+        'XDG_RUNTIME_DIR': temp.path,
+        'TMPDIR': '${temp.path}/',
+        'RACCOON_PLUGINS': 'off',
+      };
+      final install = await _runHelper(
+        runnerDir,
+        ['install', assets, 'app'],
+        {...helperEnvironment, 'RACCOON_RUNNER': binary!},
+      );
+      expect(install.exitCode, 0, reason: '${install.stderr}');
+      final log = File(
+        p.join(temp.path, 'data', 'raccoon', 'data', 'app', 'runner.log'),
+      );
+      const switches = '--enable-dart-profiling --verify-entry-points';
+
+      final kept = await _runHelper(
+        runnerDir,
+        ['run', 'app', switches],
+        {...helperEnvironment, 'RACCOON_RUNNER': stub.path},
+      );
+      expect(kept.exitCode, 0, reason: '${kept.stderr}');
+      expect('${kept.stdout}', contains('out $switches'));
+      expect('${kept.stderr}', contains('err $switches'));
+      final stamped = RegExp(r'^\d\d:\d\d:\d\d\.\d{3} ');
+      final lines = log.readAsLinesSync();
+      expect(
+        lines,
+        contains(allOf(matches(stamped), endsWith('out $switches'))),
+      );
+      expect(
+        lines,
+        contains(allOf(matches(stamped), endsWith('err $switches'))),
+      );
+      expect(
+        Directory(temp.path).listSync().map((e) => p.basename(e.path)),
+        isNot(contains(startsWith('raccoon-run.'))),
+      );
+
+      final dropped = await _runHelper(
+        runnerDir,
+        ['run', 'app', switches],
+        {
+          ...helperEnvironment,
+          'RACCOON_RUNNER': stub.path,
+          'RACCOON_DART_PROFILER': 'off',
+        },
+      );
+      expect(dropped.exitCode, 0, reason: '${dropped.stderr}');
+      expect('${dropped.stdout}', contains('out --verify-entry-points'));
+      expect('${dropped.stdout}', isNot(contains('--enable-dart-profiling')));
+    },
+    skip: switch ((ready, Platform.isWindows)) {
+      (false, _) => 'build the runner and example first',
+      (_, true) => 'the stub runner is a shell script',
+      _ => false,
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
   // #120: pub encodes a relative rootUri (my%20libs); the helper looked for
   // the encoded folder and skipped the package without a word.
   test(
