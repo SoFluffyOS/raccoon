@@ -208,7 +208,11 @@ Lumide. Part of the [raccoon](https://github.com/SoFluffyOS/raccoon) repository 
   start-up log says which is in use, and
   `RACCOON_TRACE=1` traces every frame's buffer. On Linux, built when `egl`
   and `glesv2` are found by pkg-config (`libegl1-mesa-dev
-  libgles2-mesa-dev` on Debian). The GL renderer takes Mesa's surfaceless
+  libgles2-mesa-dev` on Debian), and not linked: `libEGL.so.1` and
+  `libGLESv2.so.2` are opened as the renderer starts. Without them (a
+  container, a server, Linux on the iPad under iSH) the runner draws in
+  software and says why: `🦝 renderer software (no GL: libEGL.so.1: cannot
+  open shared object file ...)`. The GL renderer takes Mesa's surfaceless
   platform when it draws on a GPU, else the first EGL device with a render
   node that starts (a GPU with no Mesa driver, NVIDIA's, leaves the
   surfaceless platform on software GL), else software GL. A display that
@@ -228,7 +232,17 @@ Lumide. Part of the [raccoon](https://github.com/SoFluffyOS/raccoon) repository 
   the runner ships one of its own with the plugin-facing half of Flutter's
   Linux embedding vendored (`third_party/flutter_linux`: `FlValue`, the
   codecs and channels, the messenger, registrar and texture interfaces),
-  and behind it the engine is this runner. `--plugins MANIFEST` names the
+  and behind it the engine is this runner. The runner opens that library,
+  and GLib with it, as it starts rather than linking it: where either is
+  missing the runner still runs, and each plugin of an app says why it
+  didn't load. GTK is a plugin's own: one that links it, where there is
+  none, isn't loaded, `🦝 plugin <name> not loaded: it needs GTK, and
+  there is none here (...)`, and is told to a client and answered as one
+  that wants the view below; plugins that don't link GTK load, and the
+  helper links GTK into a plugin only as needed, so one that calls none
+  of it doesn't (sqlite3_flutter_libs, say). epoxy is
+  opened where it is installed, for plugins that call it without linking
+  it. `--plugins MANIFEST` names the
   libraries and their register symbols; `tool/raccoon-device install`
   writes that manifest after building the plugins the project resolves
   (`.dart_tool/package_config.json`, every package with a Linux
@@ -605,7 +619,11 @@ Lumide. Part of the [raccoon](https://github.com/SoFluffyOS/raccoon) repository 
   isn't a size is said and left out), and without it the run starts at the
   size a host's board last gave the app
   (`<data>/raccoon/data/<app>/size`, raccoon_runtime's `AppSizes`); each run's
-  output lands timestamped in the app's data directory as `runner.log`. A
+  output lands timestamped in the app's data directory as `runner.log`,
+  copied through fifos rather than bash's process substitution, which iSH
+  can't open. Under iSH the run leaves `--enable-dart-profiling` out of the
+  engine switches: with the VM's sampling profiler on, the app never draws
+  its first frame under iSH's interpreter (`RACCOON_DART_PROFILER`). A
   runner that ends badly is said so in the run's output: `🦝 raccoon_runner
   exited with code N`, or `🦝 raccoon_runner died of signal SEGV (11)`. So is
   a run that can't start: an app not installed, no runner binary, or an
@@ -632,8 +650,11 @@ stand in for them.
 | `RACCOON_VIEWS` | runner | `1` (unset) | `--views`: views mode | #182 |
 | `RACCOON_IMPELLER` | runner | `1`, `sdf` (unset: Skia) | `--impeller`: Impeller on the GL renderer; `sdf` adds `--impeller-use-sdfs` | #379 |
 | `RACCOON_FLUTTER_GPU` | runner | `1` (unset) | `--flutter-gpu`: Flutter GPU, with Impeller | #379 |
+| `RACCOON_EGL_LIBRARY` | runner, Linux | a library name or path (`libEGL.so.1`) | The EGL the GL renderer opens; one that isn't there acts as a machine without EGL | — |
+| `RACCOON_GTK` | runner, Linux | `off` (unset) | Acts as on a machine without GTK: a plugin that links it is left out, told to a client as no host | — |
 | `RACCOON_GL_DEVICE` | runner, Linux | `auto`, `surfaceless`, `device`, a render node such as `/dev/dri/renderD128` (`auto`) | Which EGL displays the GL renderer tries: `auto` is Mesa's surfaceless platform, then the EGL devices | #123 |
 | `RACCOON_CAMERA_SOURCE` | runner | a PNG or JPEG, a video on Windows (unset: the test pattern) | `--camera-source`: what the camera shows; the flag wins | #96 |
+| `RACCOON_DART_PROFILER` | helper (`run`) | `on`, `off` (unset: off under iSH, else as the Flutter tool asks) | Whether `--enable-dart-profiling` reaches the runner | — |
 | `RACCOON_PARENT_PID` | runner | a pid (the helper's `run` sets the Flutter tool's) | The run stops when that process is gone, as when its parent is | #50 |
 | `RACCOON_TRACE` | runner | any value (unset) | Prints the client's resize, pointer and key messages, the window, camera and shared_preferences calls the runner answers, and the GL and Metal renderers' buffer events | — |
 | `RACCOON_PTRACE_ANY` | runner, Linux | any value (unset) | Lets any process of the user attach a debugger, for a runner a test harness started | — |
@@ -712,7 +733,7 @@ not on every push.
 ## Prebuilt binaries
 
 Every tag `runner-v<VERSION>` publishes
-`raccoon_runner-<version>-<platform>.tar.gz` for `linux-x64`, `macos-arm64`,
+`raccoon_runner-<version>-<platform>.tar.gz` for `linux-x64`, `linux-arm64`, `macos-arm64`,
 `macos-x64` and `windows-x64` (with `raccoon_runner.exe`; its helper runs in
 Git Bash) on the [releases
 page](https://github.com/SoFluffyOS/raccoon/releases), packed by
@@ -723,7 +744,9 @@ on Windows. The common plugins are assets of their own:
 `plugins-linux-<arch>.tar.gz`, and `plugins-<engine>-macos-<arch>.tar.gz`
 for each Flutter version the release builds for. The Mac
 binaries run on macOS 12 and later, as the engine does; the Linux ones are
-built on Ubuntu 22.04, for its glibc and later. Unpacked into a folder it works as a runtime
+built on Ubuntu 22.04, for its glibc and later, and need neither GL nor
+GTK: without EGL they draw in software, and without GLib they load no
+plugins. Unpacked into a folder it works as a runtime
 on its own, and the Raccoon Simulator fetches the archive for its host
 itself.
 

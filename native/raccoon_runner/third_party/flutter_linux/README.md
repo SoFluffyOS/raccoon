@@ -10,6 +10,10 @@ over a bridge of five calls (`raccoon/fl_raccoon_bridge.h`), and
 `flutter/shell/platform/linux/fl_engine_private.h` is ours too, kept to the
 declarations the vendored sources use. `raccoon/fl_view.cc` gives the view
 type a name and its getters, which answer as for no view; there is no view.
+`raccoon/gl/epoxy/gl.h` stands in for epoxy in the vendored texture code,
+finding its few GL calls in the process, so the library needs no epoxy.
+The runner's GLib half (`src/plugins_glib.cc`) is built into the same
+library, which the runner opens as it starts rather than linking it.
 
 Everything under `flutter/` except `fl_engine_private.h` and
 `embedder/embedder.h` is verbatim from flutter/flutter at the revision in
