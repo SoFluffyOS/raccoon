@@ -1,4 +1,4 @@
-## Unreleased
+## 0.8.0
 
 - `SemanticsRequest` and `SemanticsTree`: the client reads the app's semantics tree for its view, each `SemanticsNode` with its label, value, hint, tooltip, test id, flag and action bits, and bounds in the client's pixels; the runner turns semantics on at the first ask and off after `keep_on_millis` without one. `SemanticsAction` performs an action on a node (tap, long press, scroll, focus, set text). `RunnerHello.semantics` says whether a runner takes them; one that predates it ignores both.
 - `RunnerHello.views` and `RunnerHello.view_id`: a runner in views mode says so, and which view a client is connected to (0 for the first). A runner that predates them sends neither: one view.
