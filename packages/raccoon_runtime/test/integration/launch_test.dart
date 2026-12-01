@@ -271,6 +271,55 @@ void main() {
             ? false
             : 'build the runner and example first',
   );
+  // EGL and GLES are opened as the GL renderer starts, not linked: on a
+  // machine without them (a container, the iPad's Linux) the runner still
+  // starts, rasterizes in software and says why. RACCOON_EGL_LIBRARY names
+  // an EGL that isn't there.
+  test(
+    'on Linux a runner without EGL starts, rasterizes in software and says why',
+    () async {
+      final temp = Directory.systemTemp.createTempSync('raccoon_no_egl');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      Future<ProcessResult> render(String renderer) => Process.run(
+        binary!,
+        [
+          'render',
+          '--engine-dir',
+          engineDir!,
+          '--assets',
+          assets,
+          '--icu',
+          icu!,
+          '--renderer',
+          renderer,
+          '--out',
+          p.join(temp.path, '$renderer.ppm'),
+        ],
+        environment: {'RACCOON_EGL_LIBRARY': 'libraccoon_no_egl.so.1'},
+      );
+
+      final auto = await render('auto');
+      expect(auto.exitCode, 0, reason: '${auto.stderr}');
+      expect(File(p.join(temp.path, 'auto.ppm')).lengthSync(), greaterThan(0));
+      expect(
+        '${auto.stdout}\n${auto.stderr}',
+        contains(
+          '🦝 renderer software (no GL: libraccoon_no_egl.so.1: cannot open '
+          'shared object file',
+        ),
+      );
+
+      final gl = await render('gl');
+      expect(gl.exitCode, isNot(0));
+      expect('${gl.stderr}', contains('gl renderer: libraccoon_no_egl.so.1'));
+    },
+    skip:
+        !Platform.isLinux
+            ? 'EGL is Linux'
+            : ready
+            ? false
+            : 'build the runner and example first',
+  );
   test(
     'a pixel ratio that is no number, or none above 0, renders at 1',
     () async {

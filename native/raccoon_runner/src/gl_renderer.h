@@ -15,11 +15,6 @@
 // Where EGL has native fences, a frame leaves with a fence in place of a
 // glFinish, and a buffer comes back with one the client made after its last
 // use of it, waited on before the engine draws there again.
-#include <EGL/egl.h>
-#include <EGL/eglext.h>
-#include <GLES2/gl2.h>
-#include <GLES2/gl2ext.h>
-
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -31,6 +26,7 @@
 #include <vector>
 
 #include "flutter_embedder.h"
+#include "gl_api.h"
 #include "gpu_renderer.h"
 
 namespace raccoon {

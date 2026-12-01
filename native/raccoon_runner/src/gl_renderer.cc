@@ -93,6 +93,7 @@ bool Has(const char* extensions, const char* name) {
 }  // namespace
 
 bool GlRenderer::Init(std::string* error) {
+  if (!gl::Load(error)) return false;
   const std::vector<Candidate> candidates = Candidates();
   // The first that rasterizes on a GPU. Mesa's surfaceless platform falls
   // to software GL when no driver of its own takes the GPU (NVIDIA's,

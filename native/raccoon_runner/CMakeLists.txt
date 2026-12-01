@@ -216,7 +216,8 @@ endif()
 # The GPU renderer, one per host; without it the runner rasterizes in
 # software. On macOS, Metal, with the ring of buffers backed by IOSurfaces.
 # Elsewhere, EGL without a window and GLES 2 (Mesa on Linux), when
-# pkg-config finds them, and the plugin library beside it.
+# pkg-config finds their headers, opened as the renderer starts, and the
+# plugin library beside it.
 if(APPLE)
   enable_language(OBJCXX)
   target_sources(raccoon_runner PRIVATE src/metal_renderer.mm src/surface_port_server.cc)
@@ -472,10 +473,12 @@ else()
     endif()
   endif()
   if(RACCOON_GL_FOUND)
-    target_sources(raccoon_runner PRIVATE src/gl_renderer.cc)
+    # The headers only: the libraries are opened when the renderer starts
+    # (gl_api.h), so the runner starts where they are missing.
+    target_sources(raccoon_runner PRIVATE src/gl_renderer.cc src/gl_api.cc)
     target_compile_definitions(raccoon_runner PRIVATE RACCOON_HAS_GL=1)
-    target_link_libraries(raccoon_runner PRIVATE PkgConfig::RACCOON_GL)
-    message(STATUS "GL renderer: on (EGL ${RACCOON_GL_egl_VERSION})")
+    target_include_directories(raccoon_runner SYSTEM PRIVATE ${RACCOON_GL_INCLUDE_DIRS})
+    message(STATUS "GL renderer: on (EGL ${RACCOON_GL_egl_VERSION}, opened at run time)")
   else()
     message(STATUS "GL renderer: off (no egl and glesv2 for pkg-config)")
   endif()
