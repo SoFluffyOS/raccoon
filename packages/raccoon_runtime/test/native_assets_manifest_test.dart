@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -45,9 +46,10 @@ void main() {
       'raccoon-device',
     ),
   );
-  final target = switch (Platform.isMacOS) {
-    true => 'macos_arm64',
-    false => 'linux_x64',
+  final target = switch ((Platform.isMacOS, Abi.current())) {
+    (true, _) => 'macos_arm64',
+    (false, Abi.linuxArm64) => 'linux_arm64',
+    (false, _) => 'linux_x64',
   };
   final inBundle = switch (Platform.isMacOS) {
     true => 'fixture.framework/fixture',
