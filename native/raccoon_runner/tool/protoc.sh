@@ -23,7 +23,8 @@ if [ ! -x "$DIR/bin/protoc$EXE" ]; then
     *) echo "unsupported system $(uname -s)" >&2; exit 1 ;;
   esac
   mkdir -p "$DIR/dl"
-  curl -sfLo "$DIR/dl/protoc.zip" \
+  # GitHub release downloads fail now and then in CI.
+  curl -sfL --retry 5 --retry-delay 3 --retry-all-errors -o "$DIR/dl/protoc.zip" \
     "https://github.com/protocolbuffers/protobuf/releases/download/v$VERSION/protoc-$VERSION-$BUILD.zip"
   unzip -q -o "$DIR/dl/protoc.zip" -d "$DIR"
   rm -rf "$DIR/dl"
