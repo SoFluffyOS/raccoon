@@ -391,6 +391,7 @@ class RaccoonBoard extends StatefulWidget {
     this.menuColor = const Color(0xFF242424),
     this.empty,
     this.spacing = 24,
+    this.touch = false,
     this.onContextMenu,
   });
 
@@ -415,6 +416,10 @@ class RaccoonBoard extends StatefulWidget {
 
   /// Distance between dots at zoom 1, in the board's pixels.
   final double spacing;
+
+  /// Sends the mouse to the apps as a finger, see [RaccoonView.touch]. Alt
+  /// still moves the frame here, so it puts down no second finger.
+  final bool touch;
 
   /// Asked for a menu on a secondary click; without it there is none.
   final ValueChanged<RaccoonBoardMenuRequest>? onContextMenu;
@@ -912,6 +917,7 @@ class _RaccoonBoardState extends State<RaccoonBoard> {
                     final connection? => RaccoonView(
                       connection: connection,
                       pixelRatio: frame.pixelRatio,
+                      touch: widget.touch,
                     ),
                     null => Center(
                       child: Padding(

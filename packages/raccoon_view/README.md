@@ -53,7 +53,8 @@ on sensors_plus' accelerometers, what a shake detector takes for a shake.
 `RaccoonView(touch: true)` sends the mouse as a finger, as a phone app
 expects: lists drag and fling. A press made with Option held puts down a
 second finger across the view's center, so the drag pinches and turns, as
-in iOS Simulator.
+in iOS Simulator. `RaccoonBoard(touch: true)` does the same for every frame,
+but for the second finger: Option moves the frame there.
 
 Uses no Material or Cupertino widgets.
 
