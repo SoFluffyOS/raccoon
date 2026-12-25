@@ -166,6 +166,7 @@ void main() {
       List<String> names, {
       Map<String, VoidCallback> onClose = const {},
       ValueChanged<RaccoonBoardMenuRequest>? onContextMenu,
+      bool touch = false,
     }) async {
       tester.view
         ..physicalSize = const Size(2400, 1600)
@@ -187,6 +188,7 @@ void main() {
             layout: layout,
             empty: const Text('nothing runs'),
             onContextMenu: onContextMenu,
+            touch: touch,
           ),
         ),
       );
@@ -424,6 +426,27 @@ void main() {
       await tester.pump();
       expect(find.byKey(RaccoonBoard.grabKey('counter')), findsNothing);
     });
+
+    for (final (touch, device) in [
+      (true, proto.PointerDevice.POINTER_DEVICE_TOUCH),
+      (false, proto.PointerDevice.POINTER_DEVICE_MOUSE),
+    ]) {
+      testWidgets('with touch $touch, a mouse drag goes as ${device.name}', (
+        tester,
+      ) async {
+        final connections = await pumpBoard(tester, ['counter'], touch: touch);
+        final position = layout.frameFor('counter').position;
+        await tester.dragFrom(
+          tester.getCenter(find.byType(RaccoonView)),
+          const Offset(0, -100),
+          kind: PointerDeviceKind.mouse,
+        );
+        final pointers = connections['counter']?.pointers ?? [];
+        expect(pointers, isNotEmpty);
+        expect(pointers.map((event) => event.device).toSet(), {device});
+        expect(layout.frameFor('counter').position, position);
+      });
+    }
 
     testWidgets('close asks the session to go', (tester) async {
       var closed = 0;
